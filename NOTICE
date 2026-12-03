@@ -1,0 +1,7 @@
+vgain-attest
+Copyright 2026 V Gallant Sdn Bhd (202401039073)
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes NVIDIA's published GPU attestation signing
+certificates (internal/nras/certs/*.der).
