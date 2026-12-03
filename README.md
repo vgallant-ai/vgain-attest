@@ -42,7 +42,9 @@ CGO_ENABLED=0 go build -trimpath -ldflags "-buildid= -X main.version=<tag>" ./cm
 sha256sum vgain-attest
 ```
 
-Go 1.26 or later. The build is reproducible: the same tag, Go version and
+Go 1.26.11 or later: older releases lack fixes to Go's HTTPS and certificate
+code that this tool relies on (with Go's default `GOTOOLCHAIN=auto`, an older
+`go` fetches 1.26.11 itself). The build is reproducible: the same tag, Go version and
 flags give the same bytes.
 
 ## What it checks
