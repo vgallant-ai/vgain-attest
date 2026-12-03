@@ -1,0 +1,19 @@
+# Dependabot. Security updates come as soon as an advisory names a dependency
+# (turn on "Dependabot security updates" in the repository settings). Version
+# updates come weekly, for the Go modules and the workflow actions, and offer a
+# new version only once it is 14 days old: no dependency is taken before it has
+# been public for two weeks.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14
