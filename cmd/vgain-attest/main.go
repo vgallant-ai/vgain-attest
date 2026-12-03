@@ -36,7 +36,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/logger"
 	"github.com/sigstore/sigstore-go/pkg/root"
 	"github.com/sigstore/sigstore-go/pkg/tuf"
 
@@ -55,9 +54,6 @@ var (
 )
 
 func main() {
-	// go-tdx-guest logs that it uses its embedded copy of Intel's SGX root
-	// CA, on every quote; the tdx-quote check says so once.
-	logger.Init("vgain-attest", false, false, io.Discard)
 	if len(os.Args) < 2 {
 		usage()
 		os.Exit(2)

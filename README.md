@@ -64,7 +64,11 @@ no answer could be had; `3` passed, but a check was waived (see below).
 
 ## Trust anchors
 
-* Intel: the Intel SGX root CA certificate embedded in `go-tdx-guest`.
+* Intel: the Intel SGX root CA certificate, in `internal/tdx/intel_sgx_root_ca.pem`
+  (SHA-256 of the DER `44a0196b2b99f889b8e149e95b807a350e7424964399e885a7cbb8ccfab674d3`),
+  as Intel publishes it at
+  `https://certificates.trustedservices.intel.com/Intel_SGX_Provisioning_Certification_RootCA.cer`.
+  `go-tdx-guest` embeds the same certificate.
 * NVIDIA: the NRAS signing intermediates in `internal/nras/certs/`, pinned
   current and next. NVIDIA does not publish the root for these.
 * Sigstore: the trusted root from Sigstore's TUF repository (cached in your
