@@ -5,7 +5,7 @@ go 1.26.11
 require (
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/google/go-tdx-guest v0.3.1
-	github.com/google/logger v1.1.1
+	github.com/google/logger v1.1.2
 	github.com/secure-systems-lab/go-securesystemslib v0.11.1
 	github.com/sigstore/sigstore v1.10.8
 	github.com/sigstore/sigstore-go v1.3.0
