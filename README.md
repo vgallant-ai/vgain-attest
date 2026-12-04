@@ -9,15 +9,15 @@ transparency logs. Nothing in the check depends on trusting VGAIN.
 ```
 $ vgain-attest check https://api.private.vgallant.ai
 endpoint: https://api.private.vgallant.ai
-replica:  slot r01, release vpc-2026.12.03-7, model qwen3.8-27b
-nonce:    a27bf840…
+replica:  slot r01, release vpc-2026.12.04-1, model qwen3.8-27b
+nonce:    9c92fff3…
 
-PASS    tls-key      the answer names this connection's key: SPKI SHA-256 8c85f591… (certificate …, serial 582bd370…)
-PASS    binding      REPORTDATA = hex(SHA-256("attest-v1" 0x00 SPKI-SHA-256 nonce)) = 5c766767…
-PASS    tdx-quote    signed by a genuine Intel TDX platform: PCK chain to Intel's SGX root CA, …
-PASS    release      measurements are release vpc-2026.12.03-7's (source fd91e6b8ce4a; …); signed by the release CI job
-PASS    gpu          NVIDIA NRAS affirms 1 GPU(s) for nonce 5c766767…: measurements match …
-PASS    transparency certificate 582bd370… logged in Rekor (index 4226806529, …) by broker b0, …
+PASS    tls-key      the answer names this connection's key: SPKI SHA-256 48144b94… (certificate api.private.vgallant.ai, r01.api.private.vgallant.ai, serial 8402f006…)
+PASS    binding      REPORTDATA = hex(SHA-256("attest-v1" 0x00 SPKI-SHA-256 nonce)) = 4230d688…; the GPU evidence's nonce is the digest
+PASS    tdx-quote    signed by a genuine Intel TDX platform: PCK chain to Intel's SGX root CA, …; not DEBUG; MRTD 382d7bb6… MRCONFIGID bf62b82a…
+PASS    release      measurements are release vpc-2026.12.04-1's (source a0c90d34ef90; …); signed by the release CI job
+PASS    gpu          NVIDIA NRAS affirms 1 GPU(s) for nonce 4230d688…: measurements match NVIDIA's reference values, …
+PASS    transparency certificate 8402f006… logged in Rekor (index 4244216953, …) by broker b1, whose own quote … is broker release vpcb-2026.12.04-1, which accepts replica release vpc-2026.12.04-1; …
 
 PASS: this endpoint is the attested service; its TLS key lives in the measured enclave.
 ```
@@ -33,7 +33,7 @@ in one command.
 go install github.com/vgallant-ai/vgain-attest/cmd/vgain-attest@latest
 ```
 
-or build a release yourself and compare it with the published binary:
+or build a tagged release yourself:
 
 ```
 git clone https://github.com/vgallant-ai/vgain-attest && cd vgain-attest
@@ -45,7 +45,8 @@ sha256sum vgain-attest
 Go 1.27.4 or later: older releases lack fixes to Go's HTTPS and certificate
 code that this tool relies on (with Go's default `GOTOOLCHAIN=auto`, an older
 `go` fetches 1.27.4 itself). The build is reproducible: the same tag, Go version and
-flags give the same bytes.
+flags give the same bytes. Each tag's message gives the SHA-256 of that build
+with the Go version it names, so you can compare yours with ours.
 
 ## What it checks
 
