@@ -10,15 +10,15 @@ transparency logs. Nothing in the check depends on trusting VGAIN.
 ```
 $ vgain-attest check https://api.private.vgallant.ai
 endpoint: https://api.private.vgallant.ai
-replica:  slot r00, release vpc-2026.12.04-3, model qwen3.8-27b
-nonce:    54136c60…
+replica:  slot r01, release vpc-2026.12.04-4, model qwen3.8-27b
+nonce:    2c225047…
 
-PASS    tls-key      the answer names this connection's key: SPKI SHA-256 33e1aa23… (certificate api.private.vgallant.ai, r00.api.private.vgallant.ai, serial 241c2d9d…)
-PASS    binding      REPORTDATA = hex(SHA-256("attest-v1" 0x00 SPKI-SHA-256 nonce)) = 6f2302d2…; the GPU evidence's nonce is the digest
-PASS    tdx-quote    signed by a genuine Intel TDX platform: PCK chain to Intel's SGX root CA, …; not DEBUG; MRTD 382d7bb6… MRCONFIGID 81e81d65…
-PASS    release      measurements are release vpc-2026.12.04-3's (source 93d92cb018fb; …); signed by the release CI job
-PASS    gpu          NVIDIA NRAS affirms 1 GPU(s) for nonce 6f2302d2…: measurements match NVIDIA's reference values, …
-PASS    transparency certificate 241c2d9d… logged in Rekor (index 4252244636, …) by broker b1, whose own quote … is broker release vpcb-2026.12.04-2, which accepts replica release vpc-2026.12.04-3; …
+PASS    tls-key      the answer names this connection's key: SPKI SHA-256 9b049008… (certificate api.private.vgallant.ai, r01.api.private.vgallant.ai, serial 83d07b03…)
+PASS    binding      REPORTDATA = hex(SHA-256("attest-v1" 0x00 SPKI-SHA-256 nonce)) = ee2a8b78…; the GPU evidence's nonce is the digest
+PASS    tdx-quote    signed by a genuine Intel TDX platform: PCK chain to Intel's SGX root CA, …; not DEBUG; MRTD 382d7bb6… MRCONFIGID 959b6ee2…
+PASS    release      measurements are release vpc-2026.12.04-4's (source 65fd57ab045c; …); signed by the release CI job
+PASS    gpu          NVIDIA NRAS affirms 1 GPU(s) for nonce ee2a8b78…: measurements match NVIDIA's reference values, …
+PASS    transparency certificate 83d07b03… logged in Rekor (index 4253308315, …) by broker b0, whose own quote … is broker release vpcb-2026.12.04-3, which accepts replica release vpc-2026.12.04-4; …
 
 PASS: this endpoint is the attested service; its TLS key lives in the measured enclave.
 ```
@@ -79,23 +79,25 @@ header or the stream's `: air-receipt-pq` line. `vgain-attest receipt
 verify` checks both:
 
 ```
-$ vgain-attest receipt verify -request request.json -response answer.json -save-doc receipt-doc.json receipt.txt
-receipt:  44812f54-fe23-4da3-94f6-a92b32a5070d (issued 2026-12-04T12:08:02Z, sequence 10)
+$ vgain-attest receipt verify -request request.json -response answer.json -pq receipt-pq.txt -save-doc receipt-doc.json receipt.txt
+receipt:  ee89e85d-8eb7-4f88-b605-64bfd212a48e (issued 2026-12-04T15:02:52Z, sequence 8)
 model:    qwen3.8-27b, RadixArk/Qwen3.8-27B-NVFP4-BF16-LMHead@009632fe…
-enclave:  api.private.vgallant.ai, release vpc-2026.12.04-3, production mode
+enclave:  api.private.vgallant.ai, release vpc-2026.12.04-4, production mode
+signed:   Ed25519; post-quantum: ML-DSA-65 (checked)
 
-PASS      receipt      AIR v1 receipt 44812f54-…: COSE_Sign1 Ed25519 signature valid (strict), claims well formed, issued 2026-12-04T12:08:02Z by api.private.vgallant.ai, sequence 10
+PASS      receipt      AIR v1 receipt ee89e85d-…: COSE_Sign1 Ed25519 signature valid (strict), claims well formed, issued 2026-12-04T15:02:52Z by api.private.vgallant.ai, sequence 8
+PASS      pq-signature ML-DSA-65 (FIPS 204) countersignature valid: an RFC 9338 COSE countersignature (alg -49, RFC 9964) over this receipt, its claims and its Ed25519 signature, by the ML-DSA-65 key the enclave's quote binds
 PASS      request      SHA-256 of the request body you sent is the receipt's request_hash 80289ea2…
-PASS      response     SHA-256 of the answer you received is the receipt's response_hash 6728dccf…
-PASS      receipt-key  the enclave's quote (SHA-256 2741299b… = attestation_doc_hash) was made with nonce SHA-256("air-key-v1" 0x00 receipt key) = aca56712…; the attest-v1 binding check below proves it
+PASS      response     SHA-256 of the answer you received is the receipt's response_hash 5cf16c7b…
+PASS      receipt-key  the enclave's quote (SHA-256 2f90eebd… = attestation_doc_hash) was made with nonce SHA-256("air-key-v2" 0x00 Ed25519 key || ML-DSA-65 key) = 57237bd7…; the attest-v1 binding check below proves it
 PASS      measurements the receipt's MRTD and RTMR0-3 are the quote's, byte for byte
-PASS      tls-key      the answer names TLS key SPKI SHA-256 33e1aa23…, and the attestation log holds the certificate issued for it (…, serial 241c2d9d…); this is the logged certificate, not one taken from a connection
-PASS      binding      REPORTDATA = hex(SHA-256("attest-v1" 0x00 SPKI-SHA-256 nonce)) = f2e2504c…; the GPU evidence's nonce is the digest
-PASS      tdx-quote    signed by a genuine Intel TDX platform: PCK chain to Intel's SGX root CA, …; not DEBUG; MRTD 382d7bb6… MRCONFIGID 81e81d65…
-PASS      release      measurements are release vpc-2026.12.04-3's (source 93d92cb018fb; …); signed by the release CI job
-PASS      gpu          NVIDIA NRAS affirms 1 GPU(s) for nonce f2e2504c…: measurements match NVIDIA's reference values, …
-PASS      transparency certificate 241c2d9d… logged in Rekor (index 4252244636, …) by broker b1, whose own quote … is broker release vpcb-2026.12.04-2, which accepts replica release vpc-2026.12.04-3; …
-PASS      model        model_hash is release vpc-2026.12.04-3's main model disk (dm-verity root 389fca7f…), which the enclave mounts read-only and verified
+PASS      tls-key      the answer names TLS key SPKI SHA-256 39c70386…, and the attestation log holds the certificate issued for it (…, serial 5911d0ac…); this is the logged certificate, not one taken from a connection
+PASS      binding      REPORTDATA = hex(SHA-256("attest-v1" 0x00 SPKI-SHA-256 nonce)) = ec28e429…; the GPU evidence's nonce is the digest
+PASS      tdx-quote    signed by a genuine Intel TDX platform: PCK chain to Intel's SGX root CA, …; not DEBUG; MRTD 382d7bb6… MRCONFIGID 959b6ee2…
+PASS      release      measurements are release vpc-2026.12.04-4's (source 65fd57ab045c; …); signed by the release CI job
+PASS      gpu          NVIDIA NRAS affirms 1 GPU(s) for nonce ec28e429…: measurements match NVIDIA's reference values, …
+PASS      transparency certificate 5911d0ac… logged in Rekor (index 4253388959, …) by broker b0, whose own quote … is broker release vpcb-2026.12.04-3, which accepts replica release vpc-2026.12.04-4; …
+PASS      model        model_hash is release vpc-2026.12.04-4's main model disk (dm-verity root 389fca7f…), which the enclave mounts read-only and verified
 
 PASS: this answer came from the named model in the attested enclave, and the receipt was signed there.
 ```
