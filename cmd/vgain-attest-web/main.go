@@ -24,6 +24,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -217,15 +218,25 @@ func runReceipt(o js.Value) (any, error) {
 		in.AllowEvaluation = true
 	}
 	var err error
+	var inline []byte // the document the answer carries, if asked for
 	if sse := raw(o, "sse"); sse != nil {
-		if in.Receipt, in.Response, err = receipt.FromSSE(sse); err != nil {
+		st, err := receipt.SplitSSE(sse)
+		if err != nil {
 			return ReceiptOut{Result: receipt.Fail(err), Version: version}, nil
 		}
+		in.Receipt, in.Response, in.PQ, inline = st.Receipt, st.Before, st.PQ, st.Doc
 	} else {
 		if in.Receipt, err = receipt.Decode(raw(o, "receipt")); err != nil {
 			return ReceiptOut{Result: receipt.Fail(err), Version: version}, nil
 		}
 		in.Response = raw(o, "response")
+		inline = receipt.DocFromAnswer(in.Response)
+	}
+	if pq := raw(o, "pq"); len(bytes.TrimSpace(pq)) > 0 {
+		in.PQ = pq
+	}
+	if in.Doc == nil {
+		in.Doc = inline
 	}
 	if n := strings.TrimSpace(str(o, "nonce", "")); n != "" {
 		if in.Nonce, err = hex.DecodeString(n); err != nil || len(in.Nonce) < 8 || len(in.Nonce) > 64 {

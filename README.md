@@ -72,8 +72,11 @@ Every successful answer from the service carries an AIR v1 receipt (the
 Attested Inference Receipt of the Internet-Draft
 draft-tsyrulnikov-rats-attested-inference-receipt): a COSE_Sign1, signed
 in the enclave, naming the model, the release, the enclave's measurements
-and the SHA-256 of the exact request and answer bytes. `vgain-attest receipt
-verify` checks one:
+and the SHA-256 of the exact request and answer bytes. Next to it comes a
+post-quantum signature of the same receipt: ML-DSA-65 (FIPS 204), as a COSE
+countersignature (RFC 9338, alg -49 of RFC 9964), in the `AIR-Receipt-PQ`
+header or the stream's `: air-receipt-pq` line. `vgain-attest receipt
+verify` checks both:
 
 ```
 $ vgain-attest receipt verify -request request.json -response answer.json -save-doc receipt-doc.json receipt.txt
@@ -98,19 +101,27 @@ PASS: this answer came from the named model in the attested enclave, and the rec
 ```
 
 The receipt names its enclave by `attestation_doc_hash`, the SHA-256 of the
-TDX quote that binds the receipt key (attest-v1 nonce
-`SHA-256("air-key-v1" ‖ 0x00 ‖ Ed25519 key)`). The tool fetches that
-enclave's document from `GET /v1/air/attestation?doc=<hash>` (or reads
-`-doc`), finds the certificate the attested broker issued for the enclave's
-TLS key in the evidence store, and runs the six checks above on that quote.
-So a receipt can be checked long after the answer, with no connection to
-the enclave that signed it.
+TDX quote that binds the receipt keys (attest-v1 nonce
+`SHA-256("air-key-v2" ‖ 0x00 ‖ Ed25519 key ‖ ML-DSA-65 key)`; enclaves up to
+release vpc-2026.12.04-3 have no ML-DSA-65 key and use
+`SHA-256("air-key-v1" ‖ 0x00 ‖ Ed25519 key)`). The tool takes that
+enclave's document from `-doc`, else from the answer (sent with
+`AIR-Attestation: include`), else from `GET /v1/air/attestation?doc=<hash>`,
+finds the certificate the attested broker issued for the enclave's TLS key
+in the evidence store, and runs the six checks above on that quote. So a
+receipt can be checked long after the answer, with no connection to the
+enclave that signed it.
+
+When the document binds an ML-DSA-65 key, `pq-signature` must pass: a
+receipt given without its countersignature fails, so stripping the
+post-quantum signature cannot downgrade a receipt to Ed25519 alone.
 
 ```
 -request <file>     the request body you sent: checks request_hash
 -response <file>    the answer body you received: checks response_hash
--sse <file>         a saved stream: the receipt is its ": air-receipt" line, the answer every byte before it
--doc <file>         the enclave's receipt document, saved before (default: fetch it from -endpoint)
+-sse <file>         a saved stream: the receipts are its ": air-receipt" and ": air-receipt-pq" lines, the answer every byte before the first
+-pq <file>          the ML-DSA-65 countersignature (the AIR-Receipt-PQ header value)
+-doc <file>         the enclave's receipt document, saved before (default: the answer's, else fetch it from -endpoint)
 -endpoint <url>     where to fetch the document (default https://api.private.vgallant.ai)
 -save-doc <file>    save the document; keep it with your receipts
 -nonce <hex>        require the AIR-Nonce you sent
@@ -126,16 +137,18 @@ not prove:
 [RECEIPTS.md](https://github.com/vgallant-ai/vgain-private-compute/blob/main/docs/RECEIPTS.md).
 
 AIR is an individual Internet-Draft, not an IETF standard, and its Ed25519
-signature is not post-quantum. The Intel check uses Intel's collateral as
-published on the day you check, so check each receipt when you get it and
+signature is not post-quantum; that is why the ML-DSA-65 countersignature
+exists. It protects the receipt, but the Intel and NVIDIA signatures behind
+the attestation are still classical. The Intel check uses Intel's collateral
+as published on the day you check, so check each receipt when you get it and
 keep the `-json` result.
 
 ## In Your Browser
 
 [vgallant-ai.github.io/vgain-attest](https://vgallant-ai.github.io/vgain-attest/)
 runs the same checks in a web page: `check` on the live service, and
-`receipt verify` on a receipt you paste (with the request and answer files,
-if you have them). The checks are this repository's Go code compiled to
+`receipt verify` on a receipt and post-quantum signature you paste, or a
+saved stream (with the request and answer files, if you have them). The checks are this repository's Go code compiled to
 WebAssembly (`cmd/vgain-attest-web`); the page only loads it and shows the
 results: verdict first, then each step in plain words, then the raw evidence
 to take to Intel's and NVIDIA's own tools.

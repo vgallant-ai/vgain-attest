@@ -3,6 +3,7 @@ package receipt
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -28,11 +29,22 @@ type fixture struct {
 	req     []byte
 	resp    []byte
 	receipt []byte
+	pq      []byte // the receipt's ML-DSA-65 countersignature (air-key-v2 only)
 }
 
-func newFixture(t *testing.T, mode string) *fixture {
+func newFixture(t *testing.T, mode string) *fixture { return build(t, mode, false) }
+
+// newFixturePQ is an air-key-v2 enclave: both keys bound, every receipt
+// countersigned with ML-DSA-65.
+func newFixturePQ(t *testing.T) *fixture { return build(t, air.ModeProduction, true) }
+
+func build(t *testing.T, mode string, withPQ bool) *fixture {
 	t.Helper()
 	pub, key, _ := ed25519.GenerateKey(nil)
+	var pqKey *mldsa.PrivateKey
+	if withPQ {
+		pqKey, _ = mldsa.GenerateKey(mldsa.MLDSA65())
+	}
 	f := &fixture{pub: pub, req: []byte(`{"model":"m","messages":[]}`), resp: []byte(`{"choices":[]}`)}
 
 	// A quote-shaped buffer with MRTD and RTMR0-3 at their TDX v4 offsets.
@@ -46,6 +58,9 @@ func newFixture(t *testing.T, mode string) *fixture {
 	}
 	docHash := sha256.Sum256(f.quote)
 	kn := air.KeyNonce(pub)
+	if withPQ {
+		kn = air.KeyNoncePQ(pub, pqKey.PublicKey())
+	}
 	ans, _ := json.Marshal(map[string]any{
 		"format": binding.Label, "nonce": hex.EncodeToString(kn[:]), "spki_sha256": strings.Repeat("ab", 32),
 		"evidence": map[string]any{
@@ -54,10 +69,15 @@ func newFixture(t *testing.T, mode string) *fixture {
 		},
 		"release": map[string]string{"name": "vpc-test-1"},
 	})
-	f.doc, _ = json.Marshal(map[string]any{
+	d := map[string]any{
 		"format": air.KeyLabel, "receipt_key": hex.EncodeToString(pub), "key_nonce": hex.EncodeToString(kn[:]),
 		"attestation_doc_hash": hex.EncodeToString(docHash[:]), "attestation": json.RawMessage(ans),
-	})
+	}
+	if withPQ {
+		d["format"], d["receipt_key_pq_alg"] = air.KeyLabelPQ, air.AlgNamePQ
+		d["receipt_key_pq"] = hex.EncodeToString(pqKey.PublicKey().Bytes())
+	}
+	f.doc, _ = json.Marshal(d)
 	var err error
 	f.iss, err = air.NewIssuer(key, air.Claims{
 		Issuer: "api.example", ModelID: "m", ModelVersion: "1", ModelHash: [32]byte{7},
@@ -67,11 +87,22 @@ func newFixture(t *testing.T, mode string) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if withPQ {
+		f.iss.SetPQ(pqKey)
+	}
 	f.receipt, _, err = f.iss.Issue(air.Answer{RequestHash: sha256.Sum256(f.req), ResponseHash: sha256.Sum256(f.resp), Started: time.Now()})
 	if err != nil {
 		t.Fatal(err)
 	}
+	if f.pq, err = f.iss.Countersign(f.receipt); err != nil {
+		t.Fatal(err)
+	}
 	return f
+}
+
+func (f *fixture) check(t *testing.T, in Input) *Result {
+	t.Helper()
+	return Verify(context.Background(), in, check.Options{Store: chain.Dir(t.TempDir())})
 }
 
 func (f *fixture) verify(t *testing.T, receipt, doc, req, resp []byte) *Result {
@@ -190,5 +221,97 @@ func TestDocURL(t *testing.T) {
 	}
 	if _, err := DocURL("http://api.example", [32]byte{}); err == nil {
 		t.Fatal("plain http")
+	}
+}
+
+func TestReceiptPostQuantum(t *testing.T) {
+	f := newFixturePQ(t)
+	r := f.check(t, Input{Receipt: f.receipt, PQ: f.pq, Doc: f.doc, Request: f.req, Response: f.resp})
+	for _, n := range []string{"receipt", "pq-signature", "request", "response", "receipt-key", "measurements"} {
+		if status(r, n) != check.Pass {
+			t.Fatalf("%s: %s\n%+v", n, status(r, n), r.Checks)
+		}
+	}
+	if r.PostQuantum != "ML-DSA-65" {
+		t.Fatal(r.PostQuantum)
+	}
+	// The header value (base64url) works as well as the raw CBOR.
+	if r := f.check(t, Input{Receipt: f.receipt, PQ: []byte(air.Encode(f.pq) + "\n"), Doc: f.doc}); status(r, "pq-signature") != check.Pass {
+		t.Fatalf("%+v", r.Checks)
+	}
+	// Leaving the countersignature out is a failure, not a quieter pass:
+	// otherwise stripping it would downgrade the receipt to Ed25519 alone.
+	r = f.check(t, Input{Receipt: f.receipt, Doc: f.doc})
+	if status(r, "pq-signature") != check.Fail || r.Verdict != check.Fail || r.PostQuantum != "" {
+		t.Fatalf("%+v", r.Checks)
+	}
+	// Another receipt's countersignature.
+	g := newFixturePQ(t)
+	if r := f.check(t, Input{Receipt: f.receipt, PQ: g.pq, Doc: f.doc}); status(r, "pq-signature") != check.Fail {
+		t.Fatalf("%+v", r.Checks)
+	}
+	// A document that swaps in another ML-DSA-65 key: the quote's nonce no
+	// longer matches, and the countersignature does not verify under it.
+	var d map[string]any
+	_ = json.Unmarshal(f.doc, &d)
+	other, _ := mldsa.GenerateKey(mldsa.MLDSA65())
+	d["receipt_key_pq"] = hex.EncodeToString(other.PublicKey().Bytes())
+	doc, _ := json.Marshal(d)
+	r = f.check(t, Input{Receipt: f.receipt, PQ: f.pq, Doc: doc})
+	if status(r, "pq-signature") != check.Fail || status(r, "receipt-key") != check.Fail {
+		t.Fatalf("%+v", r.Checks)
+	}
+	d["receipt_key_pq"] = "abcd"
+	doc, _ = json.Marshal(d)
+	if r := f.check(t, Input{Receipt: f.receipt, PQ: f.pq, Doc: doc}); status(r, "receipt-key") != check.Fail {
+		t.Fatalf("%+v", r.Checks)
+	}
+}
+
+func TestReceiptClassicalEnclave(t *testing.T) {
+	f := newFixture(t, air.ModeProduction)
+	if f.pq != nil {
+		t.Fatal("an air-key-v1 enclave countersigned")
+	}
+	r := f.check(t, Input{Receipt: f.receipt, Doc: f.doc})
+	if status(r, "pq-signature") != "" || status(r, "receipt-key") != check.Pass || r.PostQuantum != "" {
+		t.Fatalf("%+v", r.Checks)
+	}
+	g := newFixturePQ(t)
+	if r := f.check(t, Input{Receipt: f.receipt, PQ: g.pq, Doc: f.doc}); status(r, "pq-signature") != check.Fail {
+		t.Fatalf("%+v", r.Checks)
+	}
+}
+
+func TestSplitSSE(t *testing.T) {
+	f := newFixturePQ(t)
+	body := "data: {\"a\":1}\n\ndata: {\"b\":2}\n\n: air-attestation " + string(f.doc) + "\n\n"
+	stream := body + ": air-receipt " + air.Encode(f.receipt) + "\n\n: air-receipt-pq " + air.Encode(f.pq) + "\n\ndata: [DONE]\n\n"
+	st, err := SplitSSE([]byte(stream))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(st.Before) != body || string(st.Receipt) != string(f.receipt) || string(st.PQ) != string(f.pq) || string(st.Doc) != string(f.doc) {
+		t.Fatalf("%+v", st)
+	}
+	// Without the extras (an older enclave, or no AIR-Attestation header).
+	st, err = SplitSSE([]byte("data: {}\n\n: air-receipt " + air.Encode(f.receipt) + "\n\ndata: [DONE]\n\n"))
+	if err != nil || st.PQ != nil || st.Doc != nil || string(st.Before) != "data: {}\n\n" {
+		t.Fatal(err, st)
+	}
+	// A receipt mark inside a line is not a receipt line.
+	if _, err := SplitSSE([]byte("data: x: air-receipt " + air.Encode(f.receipt) + "\n\n")); err == nil {
+		t.Fatal("mid-line mark")
+	}
+}
+
+func TestDocFromAnswer(t *testing.T) {
+	f := newFixturePQ(t)
+	ans := []byte(`{"id":"c1","air_attestation":` + string(f.doc) + `,"choices":[]}`)
+	if got := DocFromAnswer(ans); string(got) != string(f.doc) {
+		t.Fatalf("%s", got)
+	}
+	if DocFromAnswer([]byte(`{"id":"c1","choices":[]}`)) != nil || DocFromAnswer([]byte(`data: x`)) != nil {
+		t.Fatal("no document")
 	}
 }

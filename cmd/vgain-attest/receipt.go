@@ -26,8 +26,9 @@ func runReceipt(args []string) int {
 	fs := flag.NewFlagSet("receipt verify", flag.ContinueOnError)
 	reqFile := fs.String("request", "", "the request body you sent, as a file: checks request_hash")
 	respFile := fs.String("response", "", "the answer body you received, as a file: checks response_hash")
-	sseFile := fs.String("sse", "", "a saved streamed answer: the receipt is its \": air-receipt\" line, and response_hash is checked over every byte before that line")
-	docFile := fs.String("doc", "", "the enclave's receipt document (GET /v1/air/attestation) as a file (default: fetch it from -endpoint)")
+	sseFile := fs.String("sse", "", "a saved streamed answer: the receipt is its \": air-receipt\" line (and the countersignature its \": air-receipt-pq\" line), and response_hash is checked over every byte before that line")
+	pqFile := fs.String("pq", "", "the receipt's ML-DSA-65 countersignature (the AIR-Receipt-PQ header value) as a file")
+	docFile := fs.String("doc", "", "the enclave's receipt document (GET /v1/air/attestation) as a file (default: the one the answer carries, if you sent AIR-Attestation: include, else fetch it from -endpoint)")
 	endpoint := fs.String("endpoint", defaultEndpoint, "where to fetch the receipt document")
 	saveDoc := fs.String("save-doc", "", "save the receipt document to this file; keep it with the receipt")
 	nonceHex := fs.String("nonce", "", "the AIR-Nonce header you sent, as hex")
@@ -59,9 +60,11 @@ func runReceipt(args []string) int {
 		if err != nil {
 			return usageErr("%v", err)
 		}
-		if in.Receipt, in.Response, err = receipt.FromSSE(b); err != nil {
+		st, err := receipt.SplitSSE(b)
+		if err != nil {
 			return usageErr("%s: %v", *sseFile, err)
 		}
+		in.Receipt, in.Response, in.PQ, in.Doc = st.Receipt, st.Before, st.PQ, st.Doc
 	case fs.NArg() == 1:
 		var b []byte
 		if fs.Arg(0) == "-" {
@@ -79,10 +82,16 @@ func runReceipt(args []string) int {
 			if in.Response, err = os.ReadFile(*respFile); err != nil {
 				return usageErr("%v", err)
 			}
+			in.Doc = receipt.DocFromAnswer(in.Response)
 		}
 	default:
 		fs.Usage()
 		return 2
+	}
+	if *pqFile != "" {
+		if in.PQ, err = os.ReadFile(*pqFile); err != nil {
+			return usageErr("%v", err)
+		}
 	}
 	if *reqFile != "" {
 		if in.Request, err = os.ReadFile(*reqFile); err != nil {
@@ -100,9 +109,10 @@ func runReceipt(args []string) int {
 	if err != nil {
 		return report(receipt.Fail(err), *asJSON)
 	}
-	if *docFile != "" {
+	switch {
+	case *docFile != "":
 		in.Doc, err = os.ReadFile(*docFile)
-	} else {
+	case in.Doc == nil:
 		in.Doc, err = receipt.FetchDoc(ctx, nil, *endpoint, peek.AttestationDocHash)
 	}
 	if err != nil {
@@ -132,7 +142,12 @@ func report(r *receipt.Result, asJSON bool) int {
 	if r.ReceiptID != "" {
 		fmt.Printf("receipt:  %s (issued %s, sequence %d)\n", r.ReceiptID, r.IssuedAt.Format(time.RFC3339), r.Sequence)
 		fmt.Printf("model:    %s, %s\n", r.Model, r.ModelVersion)
-		fmt.Printf("enclave:  %s, release %s, %s mode\n\n", r.Issuer, r.Release, r.SecurityMode)
+		fmt.Printf("enclave:  %s, release %s, %s mode\n", r.Issuer, r.Release, r.SecurityMode)
+		pq := r.PostQuantum + " (checked)"
+		if r.PostQuantum == "" {
+			pq = "none checked"
+		}
+		fmt.Printf("signed:   Ed25519; post-quantum: %s\n\n", pq)
 	}
 	for _, c := range r.Checks {
 		fmt.Printf("%-9s %-12s %s\n", c.Status, c.Name, c.Detail)

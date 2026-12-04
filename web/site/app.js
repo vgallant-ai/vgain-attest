@@ -32,12 +32,14 @@ const STEPS = {
     "Our certificate service runs in its own attested enclave, and every certificate it issues is recorded in Sigstore's public Rekor log, so a certificate issued any other way would stand out."],
   receipt: ['The receipt is genuine and well formed',
     'Its Ed25519 signature (COSE_Sign1) is valid and its claims follow the AIR v1 format.'],
+  'pq-signature': ['It also has a post-quantum signature',
+    'The enclave signed this receipt a second time with ML-DSA-65 (FIPS 204), an algorithm designed to resist quantum computers. Its key is bound into the same Intel quote as the receipt key, so removing or swapping this signature makes the check fail.'],
   request: ['It is for the request you sent',
     'The SHA-256 of the request body equals the hash in the receipt.'],
   response: ['It is for the answer you received',
     'The SHA-256 of the answer bytes equals the hash in the receipt. For a streamed answer, that is every byte before the receipt line.'],
   'receipt-key': ['The signing key lives in the enclave',
-    "The enclave's Intel quote was made with a hash of the receipt key, so the key was made inside that enclave and never left it."],
+    "The enclave's Intel quote was made with a hash of the receipt key (and of its post-quantum key), so the keys were made inside that enclave and never left it."],
   measurements: ["The receipt names the enclave's real measurements",
     "The MRTD and RTMR values in the receipt are the quote's, byte for byte."],
   enclave: ['The enclave could be checked', 'The checks below run on the enclave that signed the receipt.'],
@@ -171,6 +173,7 @@ async function runReceipt() {
   const btn = $('#r-run');
   const opts = {
     receipt: $('#r-receipt').value.trim() || undefined,
+    pq: $('#r-pq').value.trim() || undefined,
     sse: await fileBytes($('#r-sse')),
     request: await fileBytes($('#r-request')),
     response: await fileBytes($('#r-response')),
@@ -182,7 +185,7 @@ async function runReceipt() {
     $('#r-receipt').focus();
     return;
   }
-  if (opts.sse) { opts.receipt = undefined; opts.response = undefined; }
+  if (opts.sse) { opts.receipt = undefined; opts.response = undefined; opts.pq = undefined; }
   btn.disabled = true;
   btn.textContent = 'Checking…';
   $('#r-out').hidden = false;
@@ -205,7 +208,9 @@ async function runReceipt() {
     const facts = [
       ['Receipt', r.receipt_id], ['Issued', r.issued_at && !r.issued_at.startsWith('0001') ? new Date(r.issued_at).toLocaleString() : ''],
       ['Model', r.model && `${r.model} (${r.model_version})`], ['Release', r.release], ['Enclave', r.issuer],
-      ['Sequence', r.sequence_number ? String(r.sequence_number) : ''], ['Receipt SHA-256', r.receipt_sha256],
+      ['Sequence', r.sequence_number ? String(r.sequence_number) : ''],
+      ['Post-Quantum Signature', r.receipt_id && (r.post_quantum ? `${r.post_quantum} (FIPS 204), checked` : 'None checked (Ed25519 only)')],
+      ['Receipt SHA-256', r.receipt_sha256],
     ];
     for (const [k, v] of facts) if (v) $('#r-facts').append(el('dt', { text: k }), el('dd', { text: v }));
     renderSteps($('#r-list'), r.checks, RECEIPT_STEPS);
@@ -231,11 +236,14 @@ function route() {
     if (a.dataset.tab === name) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   }
-  // #answer?receipt=<base64url>: a receipt handed over in the address. The
-  // part after # never leaves your browser.
+  // #answer?receipt=<base64url>&pq=<base64url>: a receipt and its
+  // post-quantum countersignature handed over in the address. The part
+  // after # never leaves your browser.
   if (name === 'answer' && q) {
-    const rc = new URLSearchParams(q).get('receipt');
+    const sp = new URLSearchParams(q);
+    const rc = sp.get('receipt'), pq = sp.get('pq');
     if (rc && /^[A-Za-z0-9_-]+$/.test(rc)) $('#r-receipt').value = rc;
+    if (pq && /^[A-Za-z0-9_-]+$/.test(pq)) $('#r-pq').value = pq;
   }
 }
 

@@ -2,7 +2,9 @@
 // receipt, draft-tsyrulnikov-rats-attested-inference-receipt): its signature
 // and claims, that its key is bound into the enclave's quote, that the
 // enclave passes the six checks of package check, and that the model it
-// names is the one the enclave's release mounts. The command-line tool and
+// names is the one the enclave's release mounts. When the enclave's document
+// binds an ML-DSA-65 key too, the receipt's post-quantum countersignature
+// (RFC 9338 with RFC 9964) is required and checked. The command-line tool and
 // the web verifier both call Verify.
 package receipt
 
@@ -10,6 +12,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -31,12 +34,15 @@ import (
 // not change the verdict.
 const NotGiven check.Status = "NOT GIVEN"
 
-// Doc is GET /v1/air/attestation: an enclave's receipt key and the attest-v1
-// evidence whose nonce binds it.
+// Doc is GET /v1/air/attestation: an enclave's receipt key (and, in format
+// air-key-v2, its ML-DSA-65 key) and the attest-v1 evidence whose nonce binds
+// them.
 type Doc struct {
 	Format             string          `json:"format"`
 	Profile            string          `json:"profile"`
 	ReceiptKey         string          `json:"receipt_key"`
+	ReceiptKeyPQ       string          `json:"receipt_key_pq,omitempty"`
+	ReceiptKeyPQAlg    string          `json:"receipt_key_pq_alg,omitempty"`
 	KeyNonce           string          `json:"key_nonce"`
 	AttestationDocHash string          `json:"attestation_doc_hash"`
 	Attestation        json.RawMessage `json:"attestation"`
@@ -54,6 +60,7 @@ type Result struct {
 	Sequence      uint64        `json:"sequence_number"`
 	SecurityMode  string        `json:"security_mode"`
 	ReceiptKey    string        `json:"receipt_key"`
+	PostQuantum   string        `json:"post_quantum"` // "ML-DSA-65" when checked, "" when the enclave has no such key
 	Verdict       check.Status  `json:"verdict"`
 	Checks        []check.Item  `json:"checks"`
 	Enclave       *check.Result `json:"enclave,omitempty"`
@@ -86,6 +93,7 @@ func (r *Result) Exit() int {
 // Input is one receipt to check and what it is checked against.
 type Input struct {
 	Receipt  []byte        // the receipt (COSE_Sign1, CBOR)
+	PQ       []byte        // its ML-DSA-65 countersignature (CBOR or base64url); nil: none given
 	Doc      []byte        // the signing enclave's Doc (JSON)
 	Request  []byte        // the request body sent; nil: not checked
 	Response []byte        // the answer bytes received; nil: not checked
@@ -106,8 +114,8 @@ func Verify(ctx context.Context, in Input, o check.Options) *Result {
 	defer r.verdict(in.AllowEvaluation)
 
 	var doc Doc
-	if err := json.Unmarshal(in.Doc, &doc); err != nil || doc.Format != air.KeyLabel {
-		r.add("receipt-key", check.Fail, "the receipt document is not an %s document", air.KeyLabel)
+	if err := json.Unmarshal(in.Doc, &doc); err != nil || (doc.Format != air.KeyLabel && doc.Format != air.KeyLabelPQ) {
+		r.add("receipt-key", check.Fail, "the receipt document is not an %s or %s document", air.KeyLabelPQ, air.KeyLabel)
 		return r
 	}
 	pub, err := hex.DecodeString(doc.ReceiptKey)
@@ -116,6 +124,21 @@ func Verify(ctx context.Context, in Input, o check.Options) *Result {
 		return r
 	}
 	r.ReceiptKey = doc.ReceiptKey
+	// An air-key-v2 enclave binds an ML-DSA-65 key as well, and countersigns
+	// every receipt with it.
+	var pq *mldsa.PublicKey
+	label, kn := air.KeyLabel, air.KeyNonce(pub)
+	if doc.Format == air.KeyLabelPQ {
+		b, err := hex.DecodeString(doc.ReceiptKeyPQ)
+		if err == nil && doc.ReceiptKeyPQAlg == air.AlgNamePQ {
+			pq, err = air.ParsePublicPQ(b)
+		}
+		if err != nil || pq == nil {
+			r.add("receipt-key", check.Fail, "the receipt document's receipt_key_pq is not an %s public key", air.AlgNamePQ)
+			return r
+		}
+		label, kn = air.KeyLabelPQ, air.KeyNoncePQ(pub, pq)
+	}
 	att, err := binding.Parse(doc.Attestation)
 	if err != nil {
 		r.add("receipt-key", check.Fail, "the receipt document's attestation: %v", err)
@@ -151,17 +174,39 @@ func Verify(ctx context.Context, in Input, o check.Options) *Result {
 			r.add(name, check.Pass, "SHA-256 of the %s is the receipt's %s_hash %x", what, name, want)
 		}
 	}
+	// 1b. The post-quantum countersignature over this exact receipt.
+	switch {
+	case pq != nil && in.PQ == nil:
+		r.add("pq-signature", check.Fail, "this enclave countersigns every receipt with %s; give the countersignature (the AIR-Receipt-PQ header, or the \": air-receipt-pq\" line of a stream)", air.AlgNamePQ)
+	case pq != nil:
+		cs, err := Decode(in.PQ)
+		if err == nil {
+			err = air.VerifyCountersignature(cs, in.Receipt, pq)
+		}
+		if err != nil {
+			r.add("pq-signature", check.Fail, "%v", err)
+		} else {
+			r.PostQuantum = air.AlgNamePQ
+			r.add("pq-signature", check.Pass, "%s (FIPS 204) countersignature valid: an RFC 9338 COSE countersignature (alg -49, RFC 9964) over this receipt, its claims and its Ed25519 signature, by the %s key the enclave's quote binds", air.AlgNamePQ, air.AlgNamePQ)
+		}
+	case in.PQ != nil:
+		r.add("pq-signature", check.Fail, "a post-quantum countersignature was given, but this enclave's document binds no %s key (format %s)", air.AlgNamePQ, doc.Format)
+	}
+
 	hashCheck("request", "request body you sent", in.Request, c.RequestHash)
 	hashCheck("response", "answer you received", in.Response, c.ResponseHash)
 
-	// 3. The key: the enclave's quote binds it.
-	kn := air.KeyNonce(pub)
+	// 3. The keys: the enclave's quote binds them.
+	what := "0x00 receipt key"
+	if pq != nil {
+		what = "0x00 Ed25519 key || ML-DSA-65 key"
+	}
 	if doc.KeyNonce != hex.EncodeToString(kn[:]) || att.Nonce != hex.EncodeToString(kn[:]) {
-		r.add("receipt-key", check.Fail, "the attestation was not made for this receipt key: its nonce is not SHA-256(\"%s\" 0x00 key) = %x", air.KeyLabel, kn)
+		r.add("receipt-key", check.Fail, "the attestation was not made for this receipt key: its nonce is not SHA-256(\"%s\" %s) = %x", label, what, kn)
 		return r
 	}
-	r.add("receipt-key", check.Pass, "the enclave's quote (SHA-256 %x = attestation_doc_hash) was made with nonce SHA-256(\"%s\" 0x00 receipt key) = %x…; the attest-v1 binding check below proves it",
-		quoteHash, air.KeyLabel, kn[:8])
+	r.add("receipt-key", check.Pass, "the enclave's quote (SHA-256 %x = attestation_doc_hash) was made with nonce SHA-256(\"%s\" %s) = %x…; the attest-v1 binding check below proves it",
+		quoteHash, label, what, kn[:8])
 
 	// 4. The measurements in the receipt are the quote's, byte for byte.
 	if err := sameMeasurements(c.Measurements, att.Quote); err != nil {
@@ -254,31 +299,97 @@ func sameMeasurements(m air.Measurements, q []byte) error {
 	return nil
 }
 
-// Decode reads a receipt as saved: the raw receipt (CBOR, which starts with
-// tag 18, 0xd2) or the AIR-Receipt header value (base64url).
+// Decode reads a receipt or its countersignature as saved: raw CBOR (tag
+// 18, 0xd2, or tag 19, 0xd3) or the header value (base64url).
 func Decode(b []byte) ([]byte, error) {
-	if len(b) > 0 && b[0] == 0xd2 {
+	if len(b) > 0 && (b[0] == 0xd2 || b[0] == 0xd3) {
 		return b, nil
 	}
 	return air.Decode(strings.TrimSpace(string(b)))
 }
 
-// SSEMark starts the comment line that carries a streamed answer's receipt.
-const SSEMark = ": air-receipt "
+// The comment lines of a streamed answer: the attestation document (when
+// asked for with AIR-Attestation: include, before the receipt, so
+// response_hash covers it), the receipt, and its countersignature.
+const (
+	SSEMark    = ": air-receipt "
+	SSEMarkPQ  = ": air-receipt-pq "
+	SSEMarkDoc = ": air-attestation "
+)
+
+// Stream is a saved streamed answer, split at its receipt line.
+type Stream struct {
+	Receipt []byte // the receipt
+	Before  []byte // every byte before the receipt line: what response_hash covers
+	PQ      []byte // the countersignature; nil when the stream has none
+	Doc     []byte // the attestation document; nil when not asked for
+}
+
+// SplitSSE reads a saved stream.
+func SplitSSE(b []byte) (*Stream, error) {
+	i := lineAt(b, SSEMark, 0)
+	if i < 0 {
+		return nil, fmt.Errorf("no \"%s\" line: was the whole stream saved?", strings.TrimSpace(SSEMark))
+	}
+	st := &Stream{Before: b[:i]}
+	var err error
+	if st.Receipt, err = air.Decode(strings.TrimSpace(string(restOfLine(b, i+len(SSEMark))))); err != nil {
+		return nil, err
+	}
+	if j := lineAt(b, SSEMarkPQ, i); j >= 0 {
+		if st.PQ, err = air.Decode(strings.TrimSpace(string(restOfLine(b, j+len(SSEMarkPQ))))); err != nil {
+			return nil, fmt.Errorf("the \"%s\" line: %w", strings.TrimSpace(SSEMarkPQ), err)
+		}
+	}
+	if j := lineAt(st.Before, SSEMarkDoc, 0); j >= 0 {
+		st.Doc = restOfLine(st.Before, j+len(SSEMarkDoc))
+	}
+	return st, nil
+}
 
 // FromSSE splits a saved stream at its receipt line: the receipt, and the
 // bytes before that line (what response_hash covers).
 func FromSSE(b []byte) (receipt, before []byte, err error) {
-	i := bytes.Index(b, []byte(SSEMark))
-	if i < 0 || (i > 0 && b[i-1] != '\n') {
-		return nil, nil, fmt.Errorf("no \"%s\" line: was the whole stream saved?", strings.TrimSpace(SSEMark))
+	st, err := SplitSSE(b)
+	if err != nil {
+		return nil, nil, err
 	}
-	line := b[i+len(SSEMark):]
+	return st.Receipt, st.Before, nil
+}
+
+// lineAt is the index of the first line at or after from that starts with mark.
+func lineAt(b []byte, mark string, from int) int {
+	for i := from; ; {
+		j := bytes.Index(b[i:], []byte(mark))
+		if j < 0 {
+			return -1
+		}
+		if i+j == 0 || b[i+j-1] == '\n' {
+			return i + j
+		}
+		i += j + 1
+	}
+}
+
+func restOfLine(b []byte, i int) []byte {
+	line := b[i:]
 	if j := bytes.IndexByte(line, '\n'); j >= 0 {
 		line = line[:j]
 	}
-	receipt, err = air.Decode(strings.TrimSpace(string(line)))
-	return receipt, b[:i], err
+	return bytes.TrimSuffix(line, []byte("\r"))
+}
+
+// DocFromAnswer is the attestation document a single (JSON) answer carries
+// in "air_attestation" when asked for with AIR-Attestation: include; nil
+// when it has none.
+func DocFromAnswer(b []byte) []byte {
+	var a struct {
+		Doc json.RawMessage `json:"air_attestation"`
+	}
+	if json.Unmarshal(b, &a) != nil || len(a.Doc) == 0 || string(a.Doc) == "null" {
+		return nil
+	}
+	return a.Doc
 }
 
 // DocURL is where endpoint serves the Doc with this attestation_doc_hash.

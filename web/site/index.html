@@ -124,14 +124,17 @@ vgain-attest check https://api.private.vgallant.ai</code></pre>
       <label class="field">Receipt <span class="muted small">(the <code>AIR-Receipt</code> header value)</span>
         <textarea id="r-receipt" rows="3" spellcheck="false" placeholder="0oRGowEnAxg9oFkC…"></textarea>
       </label>
+      <label class="field">Post-quantum signature <span class="muted small">(the <code>AIR-Receipt-PQ</code> header value)</span>
+        <textarea id="r-pq" rows="2" spellcheck="false" placeholder="04NEoQE4MKBZDO0…"></textarea>
+      </label>
       <div class="files">
-        <label class="field">Saved stream <span class="muted small">(instead of the receipt: the whole streamed answer, as received)</span>
+        <label class="field">Saved stream <span class="muted small">(instead of the receipt and signature: the whole streamed answer, as received)</span>
           <input id="r-sse" type="file"></label>
         <label class="field">Request body <span class="muted small">(optional: the exact bytes you sent)</span>
           <input id="r-request" type="file"></label>
         <label class="field">Answer body <span class="muted small">(optional: the exact bytes you received)</span>
           <input id="r-response" type="file"></label>
-        <label class="field">Receipt document <span class="muted small">(optional: the copy you saved; otherwise fetched)</span>
+        <label class="field">Receipt document <span class="muted small">(optional: the copy you saved; otherwise taken from the answer, or fetched)</span>
           <input id="r-doc" type="file" accept="application/json,.json"></label>
       </div>
       <details class="settings">
