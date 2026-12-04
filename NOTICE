@@ -9,3 +9,12 @@ certificates (internal/nras/certs/*.der).
 Its tests include the AIR v1 conformance vectors of
 https://github.com/cyntrisec/air-v1 (internal/air/testdata/air-v1/),
 Creative Commons Attribution 4.0 (see NOTICE.md there).
+
+The browser verifier (web/) includes:
+- two files of in-toto-golang (web/_patch/in-toto-golang/), from
+  https://github.com/in-toto/in-toto-golang commit
+  5e2a46eac0c50c866645d915d2876ddf0252ea4e, Apache License 2.0;
+- the Inter and JetBrains Mono fonts (web/site/fonts/), SIL Open Font
+  License 1.1 (see OFL-Inter.txt and OFL-JetBrainsMono.txt there);
+- Go's wasm_exec.js, added at build time from the Go distribution,
+  BSD-3-Clause, Copyright The Go Authors.

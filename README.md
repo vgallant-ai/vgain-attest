@@ -130,6 +130,45 @@ signature is not post-quantum. The Intel check uses Intel's collateral as
 published on the day you check, so check each receipt when you get it and
 keep the `-json` result.
 
+## In Your Browser
+
+[vgallant-ai.github.io/vgain-attest](https://vgallant-ai.github.io/vgain-attest/)
+runs the same checks in a web page: `check` on the live service, and
+`receipt verify` on a receipt you paste (with the request and answer files,
+if you have them). The checks are this repository's Go code compiled to
+WebAssembly (`cmd/vgain-attest-web`); the page only loads it and shows the
+results: verdict first, then each step in plain words, then the raw evidence
+to take to Intel's and NVIDIA's own tools.
+
+It is a convenience, not proof. Two things it cannot do that the tool does:
+
+* See which certificate your own connection used. Browsers do not tell a
+  page that. So `tls-key` checks that the transparency log holds a
+  certificate for the key the answer names, as `receipt verify` does, not
+  that your connection used it.
+* Prove its own code. You run what GitHub Pages serves. The workflow
+  `.github/workflows/pages.yml` builds it from a commit on `main` with
+  `web/build.sh` and signs SLSA build provenance; the page shows the SHA-256
+  of the WebAssembly your browser loaded and the commit it came from.
+  Rebuild with `web/build.sh` (same Go version) and compare
+  `build.json`'s `wasm_sha256`, or `gh attestation verify build.json -R
+  vgallant-ai/vgain-attest`.
+
+Intel's certificate service and NVIDIA's attestation service do not accept
+requests from web pages (no CORS headers), so the page sends those requests
+through a relay, `https://vgallant.ai/attest-relay/` (`web/relay/`, a
+Cloudflare Worker). It forwards only the Intel PCS and NVIDIA NRAS requests
+the checks make, unchanged, and keeps nothing. It is not trusted: the
+WebAssembly checks Intel's collateral against Intel's root certificate and
+NVIDIA's answer against the pinned NVIDIA keys, so a relay that changed an
+answer would make the check fail. Everything else (the service, the
+evidence store, Sigstore's TUF repository) the page fetches directly.
+
+The WebAssembly build uses one upstream fix that `in-toto-golang` v0.11.0
+lacks (it does not build for `js/wasm`): `web/build.sh` overlays two files
+from upstream commit `5e2a46e` on the vendored copy, for that build only.
+See `web/_patch/in-toto-golang/README.md`.
+
 ## Trust anchors
 
 * Intel: the Intel SGX root CA certificate, in `internal/tdx/intel_sgx_root_ca.pem`

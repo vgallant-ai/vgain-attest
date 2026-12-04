@@ -1,7 +1,8 @@
 // Package check runs vgain-attest's six checks on one replica's attestation
 // answer:
 //
-//  1. tls-key: the answer names the TLS key of the connection it came over;
+//  1. tls-key: the answer names the TLS key of the connection it came over
+//     (for a receipt, or in a browser: the log holds a certificate for it);
 //  2. binding: the quote's REPORTDATA and the GPU evidence's nonce are the
 //     attest-v1 digest of that key and our nonce (so the evidence is fresh
 //     and belongs to this connection, not replayed from another server);
@@ -173,6 +174,10 @@ type Options struct {
 	Answer []byte            // the GET /v1/attestation body
 	Nonce  []byte            // the nonce we sent (32 bytes)
 	Leaf   *x509.Certificate // the certificate of the connection the answer came over
+	// LeafFromLog: Leaf is not a connection's certificate but the one the
+	// attestation log holds for the key the answer names (a receipt check, or
+	// a browser, which cannot see its connection's certificate).
+	LeafFromLog bool
 
 	Store     chain.Reader // the attestation log's evidence store
 	Manifests Manifests
@@ -213,6 +218,8 @@ func Run(ctx context.Context, o Options) *Result {
 	// 1. The key.
 	if a.SPKISHA256 != spkiHex {
 		r.add("tls-key", Fail, "the answer is for TLS key %s, but this connection's certificate has key %s: the evidence is another server's", a.SPKISHA256, spkiHex)
+	} else if o.LeafFromLog {
+		r.add("tls-key", Pass, "the answer names TLS key SPKI SHA-256 %s, and the attestation log holds the certificate issued for it (%s, serial %s); this is the logged certificate, not one taken from a connection", spkiHex, strings.Join(o.Leaf.DNSNames, ", "), r.Certificate.Serial)
 	} else {
 		r.add("tls-key", Pass, "the answer names this connection's key: SPKI SHA-256 %s (certificate %s, serial %s)", spkiHex, strings.Join(o.Leaf.DNSNames, ", "), r.Certificate.Serial)
 	}

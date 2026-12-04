@@ -1,2 +1,3 @@
 /vgain-attest
 *.test
+/web/dist/

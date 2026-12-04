@@ -1,0 +1,12 @@
+// The relay as a Cloudflare Worker on vgallant.ai/attest-relay/*.
+//   npx wrangler@4 deploy        (from this directory)
+{
+  "name": "vgain-attest-relay",
+  "main": "worker.js",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "routes": [{ "pattern": "vgallant.ai/attest-relay/*", "zone_name": "vgallant.ai" }],
+  // 120 requests a minute per address: one check makes about ten.
+  "ratelimits": [{ "name": "LIMIT", "namespace_id": "4601", "simple": { "limit": 120, "period": 60 } }],
+  "observability": { "enabled": false }
+}

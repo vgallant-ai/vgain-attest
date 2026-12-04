@@ -1,4 +1,4 @@
-package main
+package receipt
 
 import (
 	"context"
@@ -7,8 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -76,13 +74,13 @@ func newFixture(t *testing.T, mode string) *fixture {
 	return f
 }
 
-func (f *fixture) verify(t *testing.T, receipt, doc, req, resp []byte) *ReceiptResult {
+func (f *fixture) verify(t *testing.T, receipt, doc, req, resp []byte) *Result {
 	t.Helper()
 	o := check.Options{Store: chain.Dir(t.TempDir())}
-	return verifyReceipt(context.Background(), receipt, doc, req, resp, nil, 0, false, o)
+	return Verify(context.Background(), Input{Receipt: receipt, Doc: doc, Request: req, Response: resp}, o)
 }
 
-func status(r *ReceiptResult, name string) check.Status {
+func status(r *Result, name string) check.Status {
 	for _, c := range r.Checks {
 		if c.Name == name {
 			return c.Status
@@ -151,12 +149,12 @@ func TestReceiptMeasurementsMustBeTheQuotes(t *testing.T) {
 }
 
 func TestReceiptEvaluationNeedsTheFlag(t *testing.T) {
-	r := &ReceiptResult{SecurityMode: air.ModeEvaluation, Enclave: &check.Result{Verdict: check.Pass}}
+	r := &Result{SecurityMode: air.ModeEvaluation, Enclave: &check.Result{Verdict: check.Pass}}
 	r.verdict(false)
 	if r.Verdict != check.Fail {
 		t.Fatal(r.Verdict)
 	}
-	r = &ReceiptResult{SecurityMode: air.ModeEvaluation, Enclave: &check.Result{Verdict: check.Pass}}
+	r = &Result{SecurityMode: air.ModeEvaluation, Enclave: &check.Result{Verdict: check.Pass}}
 	r.verdict(true)
 	if r.Verdict != check.Waived {
 		t.Fatal(r.Verdict)
@@ -166,27 +164,31 @@ func TestReceiptEvaluationNeedsTheFlag(t *testing.T) {
 func TestFromSSE(t *testing.T) {
 	f := newFixture(t, air.ModeProduction)
 	body := "data: {\"a\":1}\n\ndata: {\"b\":2}\n\n"
-	p := filepath.Join(t.TempDir(), "s.txt")
-	_ = os.WriteFile(p, []byte(body+": air-receipt "+air.Encode(f.receipt)+"\n\ndata: [DONE]\n\n"), 0o600)
-	rc, before, err := fromSSE(p)
+	rc, before, err := FromSSE([]byte(body + ": air-receipt " + air.Encode(f.receipt) + "\n\ndata: [DONE]\n\n"))
 	if err != nil || string(before) != body || string(rc) != string(f.receipt) {
 		t.Fatalf("%v %q", err, before)
 	}
-	_ = os.WriteFile(p, []byte(body+"data: [DONE]\n\n"), 0o600)
-	if _, _, err := fromSSE(p); err == nil {
+	if _, _, err := FromSSE([]byte(body + "data: [DONE]\n\n")); err == nil {
 		t.Fatal("a stream without a receipt line")
 	}
 }
 
-func TestReadReceiptForms(t *testing.T) {
+func TestDecodeForms(t *testing.T) {
 	f := newFixture(t, air.ModeProduction)
-	dir := t.TempDir()
 	for name, b := range map[string][]byte{"raw": f.receipt, "b64": []byte(air.Encode(f.receipt) + "\n")} {
-		p := filepath.Join(dir, name)
-		_ = os.WriteFile(p, b, 0o600)
-		got, err := readReceipt(p)
+		got, err := Decode(b)
 		if err != nil || string(got) != string(f.receipt) {
 			t.Fatal(name, err)
 		}
+	}
+}
+
+func TestDocURL(t *testing.T) {
+	u, err := DocURL("api.example", [32]byte{1})
+	if err != nil || u != "https://api.example/v1/air/attestation?doc=01"+strings.Repeat("00", 31) {
+		t.Fatal(u, err)
+	}
+	if _, err := DocURL("http://api.example", [32]byte{}); err == nil {
+		t.Fatal("plain http")
 	}
 }

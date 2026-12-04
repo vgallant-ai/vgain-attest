@@ -1,0 +1,75 @@
+# The browser verifier (https://vgallant-ai.github.io/vgain-attest/).
+# web/build.sh builds vgain-attest's checks as WebAssembly from the pushed
+# commit, with the Go version go.mod names, and adds the page. This workflow
+# records SLSA build provenance for the files the page loads and publishes
+# them to GitHub Pages. Nothing else can change what Pages serves: a new
+# version needs a commit on main and a run of this workflow, both public.
+#
+# Check what your browser ran: the page shows the SHA-256 of the WebAssembly
+# it loaded; rebuild with web/build.sh at the commit it names and compare
+# build.json's wasm_sha256, or `gh attestation verify build.json -R
+# vgallant-ai/vgain-attest`. Every action is pinned to a commit.
+
+name: pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write      # provenance signing (Sigstore)
+      attestations: write  # provenance storage
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: build
+        run: web/build.sh "$RUNNER_TEMP/site"
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/site/build.json
+            ${{ runner.temp }}/site/vgain-attest.wasm.gz
+            ${{ runner.temp }}/site/wasm_exec.js
+            ${{ runner.temp }}/site/app.js
+            ${{ runner.temp }}/site/index.html
+            ${{ runner.temp }}/site/style.css
+
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: ${{ runner.temp }}/site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://api.private.vgallant.ai https://transparency.vgallant.ai https://vgallant.ai https://tuf-repo-cdn.sigstore.dev https://nras.attestation.nvidia.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>VGAIN Verifier</title>
+<meta name="description" content="Check VGAIN Private Compute and its answer receipts in your browser, with the same code as the vgain-attest tool.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script src="wasm_exec.js"></script>
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="brandrow">
+    <a class="brand" href="./"><img src="icon.svg" width="28" height="28" alt="">VGAIN Private Compute</a>
+    <span class="pill">Verifier</span>
+  </div>
+  <nav class="tabs" aria-label="Checks">
+    <a href="#service" data-tab="service">Check the Service</a>
+    <a href="#answer" data-tab="answer">Check an Answer</a>
+  </nav>
+</header>
+
+<main id="main" class="main">
+
+<p class="note" id="convenience">
+  <strong>A convenience, not proof.</strong> This page runs the same checks as the
+  <a href="https://github.com/vgallant-ai/vgain-attest">vgain-attest</a> tool, in your browser.
+  Two things it cannot do: see which certificate your own connection used, and prove its own code
+  (you are trusting what GitHub serves). For records you can rely on, run
+  <code>vgain-attest</code> yourself.
+</p>
+
+<div id="loading" class="card loading" role="status">
+  <span class="spin" aria-hidden="true"></span>
+  <span id="loading-text">Loading the checker (about 8 MB, once)…</span>
+</div>
+
+<!-- Check the Service -->
+<section id="tab-service" class="tab" hidden>
+  <div class="card lead verdict-card">
+    <div class="verdict" id="svc-verdict" data-state="idle">
+      <span class="vicon" aria-hidden="true"></span>
+      <div>
+        <h1 id="svc-title">Not Checked Yet</h1>
+        <p id="svc-sub" class="muted">Attested by Intel TDX and NVIDIA · checked in your browser</p>
+      </div>
+    </div>
+    <div class="row">
+      <button class="btn" id="svc-run" disabled>Check Now</button>
+      <details class="settings">
+        <summary>Endpoint</summary>
+        <label class="field">Service address
+          <input id="svc-endpoint" type="url" value="https://api.private.vgallant.ai" spellcheck="false">
+        </label>
+        <label class="field">Only pass on this release (optional)
+          <input id="svc-release" type="text" placeholder="vpc-2026.12.04-2" spellcheck="false">
+        </label>
+      </details>
+    </div>
+    <p class="small muted" id="svc-meta"></p>
+  </div>
+
+  <div class="pillars" id="svc-pillars" hidden>
+    <div class="card pillar" data-checks="tdx-quote gpu">
+      <span class="pstat" aria-hidden="true"></span>
+      <h2>Confidential Hardware</h2>
+      <p>Genuine Intel TDX and NVIDIA GPUs in confidential mode. The host and we sit outside.</p>
+    </div>
+    <div class="card pillar" data-checks="release">
+      <span class="pstat" aria-hidden="true"></span>
+      <h2>Published Software</h2>
+      <p>The exact release our public build signed, which anyone can rebuild and compare.</p>
+    </div>
+    <div class="card pillar" data-checks="tls-key binding transparency">
+      <span class="pstat" aria-hidden="true"></span>
+      <h2>Bound, Logged Key</h2>
+      <p>The HTTPS key was made inside the enclave, and its certificate is in a public log.</p>
+    </div>
+  </div>
+
+  <section class="card" id="svc-steps" hidden>
+    <div class="cardhead"><h2>How It Was Checked</h2><span class="small muted" id="svc-count"></span></div>
+    <ol class="steps" id="svc-list"></ol>
+  </section>
+
+  <section class="card" id="svc-evidence" hidden>
+    <div class="cardhead"><h2>Check It Yourself</h2><a class="small" href="https://github.com/vgallant-ai/vgain-private-compute/blob/main/docs/VERIFY.md">Full Guide</a></div>
+    <p>Don't take this page's word for it. The evidence below is exactly what the service sent; re-check it with Intel, NVIDIA and our open-source tool.</p>
+    <div class="selfserve">
+      <div class="ss">
+        <h3><span class="n">1</span> Run the tool on your own connection</h3>
+        <pre class="cmd"><code id="svc-cmd">go install github.com/vgallant-ai/vgain-attest/cmd/vgain-attest@latest
+vgain-attest check https://api.private.vgallant.ai</code></pre>
+      </div>
+      <div class="ss">
+        <h3><span class="n">2</span> Re-verify the Intel TDX quote</h3>
+        <p class="small">With Intel's own verifier, <a href="https://github.com/intel/SGXDataCenterAttestationPrimitives">DCAP QVL</a>, or by hand with the <a href="https://github.com/vgallant-ai/vgain-private-compute/blob/main/docs/VERIFY.md">no-tool steps</a>.</p>
+        <div class="ev" data-ev="quote"></div>
+      </div>
+      <div class="ss">
+        <h3><span class="n">3</span> Ask NVIDIA about the GPUs</h3>
+        <p class="small">Send the GPU evidence to <a href="https://docs.nvidia.com/attestation/">NVIDIA's attestation service</a> yourself.</p>
+        <div class="ev" data-ev="gpu"></div>
+      </div>
+      <div class="ss">
+        <h3><span class="n">4</span> Keep the whole answer</h3>
+        <div class="ev" data-ev="answer"></div>
+      </div>
+    </div>
+  </section>
+</section>
+
+<!-- Check an Answer -->
+<section id="tab-answer" class="tab" hidden>
+  <div class="card lead">
+    <div class="cardhead"><h1>Check an Answer</h1><a class="small" href="https://github.com/vgallant-ai/vgain-private-compute/blob/main/docs/RECEIPTS.md">About Receipts</a></div>
+    <p>Every answer comes with a signed receipt (AIR v1): which model answered, in which enclave, for which request and answer bytes. Paste a receipt to check it. Add the exact request and answer to tie the receipt to them.</p>
+    <div class="form">
+      <label class="field">Receipt <span class="muted small">(the <code>AIR-Receipt</code> header value)</span>
+        <textarea id="r-receipt" rows="3" spellcheck="false" placeholder="0oRGowEnAxg9oFkC…"></textarea>
+      </label>
+      <div class="files">
+        <label class="field">Saved stream <span class="muted small">(instead of the receipt: the whole streamed answer, as received)</span>
+          <input id="r-sse" type="file"></label>
+        <label class="field">Request body <span class="muted small">(optional: the exact bytes you sent)</span>
+          <input id="r-request" type="file"></label>
+        <label class="field">Answer body <span class="muted small">(optional: the exact bytes you received)</span>
+          <input id="r-response" type="file"></label>
+        <label class="field">Receipt document <span class="muted small">(optional: the copy you saved; otherwise fetched)</span>
+          <input id="r-doc" type="file" accept="application/json,.json"></label>
+      </div>
+      <details class="settings">
+        <summary>More Options</summary>
+        <label class="field">AIR-Nonce you sent (hex, optional)
+          <input id="r-nonce" type="text" spellcheck="false"></label>
+        <label class="check"><input id="r-eval" type="checkbox"> Accept a test enclave's receipt (marked as a waiver)</label>
+      </details>
+      <div class="row"><button class="btn" id="r-run" disabled>Check Receipt</button></div>
+    </div>
+  </div>
+
+  <div class="card lead verdict-card" id="r-out" hidden>
+    <div class="verdict" id="r-verdict" data-state="idle">
+      <span class="vicon" aria-hidden="true"></span>
+      <div>
+        <h2 id="r-title"></h2>
+        <p id="r-sub" class="muted"></p>
+      </div>
+    </div>
+    <dl class="facts" id="r-facts"></dl>
+    <div class="row" id="r-save" hidden>
+      <button class="btn ghost sm" id="r-save-doc">Save Receipt Document</button>
+      <button class="btn ghost sm" id="r-save-result">Save Result (JSON)</button>
+      <span class="small muted">Keep the document and the result with the receipt: they are what a dispute needs later.</span>
+    </div>
+  </div>
+
+  <section class="card" id="r-steps" hidden>
+    <div class="cardhead"><h2>How It Was Checked</h2><span class="small muted" id="r-count"></span></div>
+    <ol class="steps" id="r-list"></ol>
+  </section>
+</section>
+
+<section class="card outside">
+  <h2>Check Without Us</h2>
+  <ul class="links">
+    <li><a href="https://github.com/vgallant-ai/vgain-attest">vgain-attest</a>: the open-source tool this page is built from</li>
+    <li><a href="https://github.com/vgallant-ai/vgain-private-compute/blob/main/docs/VERIFY.md">Verify by hand</a>: the same checks with openssl, curl and Intel's and NVIDIA's own tools</li>
+    <li><a href="https://github.com/vgallant-ai/vgain-private-compute">vgain-private-compute</a>: the enclave source, releases and reproducible builds</li>
+    <li><a href="https://search.sigstore.dev/">Sigstore Rekor search</a>: the public log of our releases and certificates</li>
+    <li><a href="https://datatracker.ietf.org/doc/draft-tsyrulnikov-rats-attested-inference-receipt/">AIR receipt format</a>: the Internet-Draft our receipts follow</li>
+  </ul>
+</section>
+
+</main>
+<footer class="foot">
+  <p class="small muted" id="build">This page is built from <a href="https://github.com/vgallant-ai/vgain-attest">github.com/vgallant-ai/vgain-attest</a> by GitHub Actions.</p>
+</footer>
+</body>
+</html>
