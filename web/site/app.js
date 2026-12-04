@@ -148,7 +148,7 @@ async function runService() {
     evidence(document.querySelector('[data-ev=quote]'), 'tdx-quote.hex', quote, 'tdx-quote.hex');
     evidence(document.querySelector('[data-ev=gpu]'), 'gpu-evidence.json', gpu, 'gpu-evidence.json');
     evidence(document.querySelector('[data-ev=answer]'), 'attestation.json', JSON.stringify(answer, null, 2), 'attestation.json');
-    $('#svc-cmd').textContent = `go install github.com/vgallant-ai/vgain-attest/cmd/vgain-attest@latest\nvgain-attest check${r.release ? ' -release ' + r.release : ''} ${out.endpoint}`;
+    $('#svc-cmd').textContent = `go install github.com/vgallant-ai/vgain-attest/cmd/vgain-attest@latest\nvgain-attest check ${out.endpoint}`;
     $('#svc-evidence').hidden = false;
   } catch (e) {
     setVerdict($('#svc-verdict'), $('#svc-title'), $('#svc-sub'), 'fail', 'Could Not Be Verified', String(e.message || e));
@@ -281,7 +281,10 @@ load().then(() => {
   $('#loading').hidden = true;
   $('#svc-run').disabled = false;
   $('#r-run').disabled = false;
-  if ((location.hash.slice(1) || 'service').startsWith('service')) runService();
+  const h = location.hash.slice(1) || 'service';
+  if (h.startsWith('service')) runService();
+  // Opened from the Playground with a receipt: check it straight away.
+  else if (h.startsWith('answer') && $('#r-receipt').value) runReceipt();
 }).catch((e) => {
   $('#loading-text').textContent = `The checker could not load: ${e.message || e}. Use the vgain-attest tool instead.`;
   $('#loading').querySelector('.spin').hidden = true;
