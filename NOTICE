@@ -5,3 +5,7 @@ Licensed under the Apache License, Version 2.0 (see LICENSE).
 
 This product includes NVIDIA's published GPU attestation signing
 certificates (internal/nras/certs/*.der).
+
+Its tests include the AIR v1 conformance vectors of
+https://github.com/cyntrisec/air-v1 (internal/air/testdata/air-v1/),
+Creative Commons Attribution 4.0 (see NOTICE.md there).

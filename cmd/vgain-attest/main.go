@@ -2,6 +2,7 @@
 // attested service it claims to be, before you send it anything.
 //
 //	vgain-attest check [flags] https://api.private.vgallant.ai
+//	vgain-attest receipt verify [flags] receipt.txt
 //	vgain-attest key new
 //	vgain-attest version
 //
@@ -10,6 +11,12 @@
 // key, the attest-v1 binding, the Intel TDX quote (go-tdx-guest, Intel PCS),
 // the release (its manifest signed by the release CI job), the GPUs (NVIDIA
 // NRAS) and the attestation log (Sigstore Rekor). See package check.
+//
+// receipt verify checks one answer's AIR v1 receipt (an attested inference
+// receipt, draft-tsyrulnikov-rats-attested-inference-receipt): its
+// signature and claims, that its key is bound into the enclave's quote,
+// that the enclave passes the same six checks, and that the model it names
+// is the one the enclave's release mounts. See receipt.go.
 //
 // Exit codes: 0 every check passed; 1 a check failed; 2 usage, or no answer
 // could be had; 3 passed, but with a check you waived.
@@ -61,6 +68,8 @@ func main() {
 	switch os.Args[1] {
 	case "check":
 		os.Exit(runCheck(os.Args[2:]))
+	case "receipt":
+		os.Exit(runReceipt(os.Args[2:]))
 	case "key":
 		if len(os.Args) == 3 && os.Args[2] == "new" {
 			os.Exit(keyNew())
@@ -81,9 +90,10 @@ func main() {
 func usage() {
 	fmt.Fprint(os.Stderr, `usage:
   vgain-attest check [flags] https://<endpoint>   check an endpoint before you use it
+  vgain-attest receipt verify [flags] <receipt>  check the AIR receipt that came with an answer
   vgain-attest key new                           make an API key and the fingerprint to register
   vgain-attest version
-Run "vgain-attest check -h" for the check flags.
+Run "vgain-attest check -h" or "vgain-attest receipt verify -h" for the flags.
 `)
 }
 
@@ -98,20 +108,13 @@ func runCheck(args []string) int {
 	fs := flag.NewFlagSet("check", flag.ContinueOnError)
 	nonceHex := fs.String("nonce", "", "the nonce to send, 64 hex characters (default: 32 random bytes)")
 	key := fs.String("key", os.Getenv("VGAIN_API_KEY"), "API key (default $VGAIN_API_KEY); optional, raises the attestation rate limit")
-	store := fs.String("store", defaultStore, "the attestation log's evidence store: an https:// URL or a directory")
-	releases := fs.String("releases", "", "where release manifests are read from (default: the evidence store)")
-	manRepo := fs.String("manifest-repo", manifestRepo, "the public vgain-private-compute repository (https://github.com/vgallant-ai/vgain-private-compute): its release workflow on main, on a GitHub-hosted runner, signs release manifests")
-	manIDF := fs.String("manifest-identity", "", "instead of -manifest-repo: the Sigstore certificate identity that signs release manifests")
-	manIss := fs.String("manifest-issuer", manifest.GitHubIssuer, "with -manifest-identity: its OIDC issuer")
-	manRun := fs.String("manifest-runner", manifest.GitHubHosted, "with -manifest-identity: the runner environment its certificate must name (empty: any)")
-	unsigned := fs.Bool("allow-unsigned-manifests", false, "read release manifests without checking their signature (exit 3 at best)")
+	tf := addTrustFlags(fs)
 	pin := fs.String("release", "", "fail unless the endpoint runs this release")
 	modelFP := fs.String("model-fingerprint", "", "fail unless the main model disk has this Modelwrap fingerprint (rebuild it yourself)")
 	draftFP := fs.String("draft-fingerprint", "", "likewise for the draft model disk")
 	evidence := fs.String("evidence", "", "check a saved answer (JSON) instead of asking the endpoint; needs -cert and -nonce")
 	certFile := fs.String("cert", "", "with -evidence: the endpoint's certificate (PEM) the answer was taken with")
 	save := fs.String("save", "", "save the answer and the certificate to <file>.json and <file>.pem")
-	trustedRoot := fs.String("sigstore-root", "", "Sigstore trusted_root.json (default: from Sigstore's TUF repository)")
 	asJSON := fs.Bool("json", false, "print the result as JSON")
 	timeout := fs.Duration("timeout", 3*time.Minute, "give up after this long")
 	fs.Usage = func() {
@@ -172,39 +175,8 @@ func runCheck(args []string) int {
 	o := check.Options{Target: target, Answer: answer, Nonce: nonce, Leaf: leaf,
 		PinRelease: *pin, ModelFingerprint: *modelFP, DraftFingerprint: *draftFP,
 		Getter: &tdx.Cache{}}
-	o.Store = chain.Open(*store)
-	rr := o.Store
-	if *releases != "" {
-		rr = chain.Open(*releases)
-	}
-	pins, err := nras.Pinned()
-	if err != nil {
-		return usageErr("NVIDIA pins: %v", err)
-	}
-	o.NRAS = &nras.Client{HC: &http.Client{Timeout: 90 * time.Second}, Pins: pins}
-
-	tr, err := sigstoreRoot(*trustedRoot)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "vgain-attest: Sigstore trusted root: %v\n", err)
-	} else {
-		o.Sigstore = tr
-	}
-	signer := manifest.Signer{Identity: *manIDF, Issuer: *manIss, RunnerEnvironment: *manRun}
-	if *manIDF == "" && *manRepo != "" {
-		signer = manifest.GitHubSigner(*manRepo)
-	}
-	switch {
-	case *unsigned:
-		o.Manifests = check.Unsigned{R: rr}
-		o.Waiver = "-allow-unsigned-manifests"
-	case signer.Identity == "":
-		return usageErr("no release repository is built in: pass -manifest-repo (or -allow-unsigned-manifests to waive the manifest signature)")
-	case tr != nil:
-		v, err := manifest.NewVerifier(tr, signer)
-		if err != nil {
-			return usageErr("%v", err)
-		}
-		o.Manifests = check.Signed{R: rr, V: v}
+	if code := tf.apply(&o); code != 0 {
+		return code
 	}
 
 	res := check.Run(ctx, o)
@@ -216,6 +188,66 @@ func runCheck(args []string) int {
 		print(res)
 	}
 	return res.Exit()
+}
+
+// trustFlags are what both check and receipt verify trust: the evidence
+// store, who signs release manifests, Sigstore's root and NVIDIA's pins.
+type trustFlags struct {
+	store, releases, manRepo, manIDF, manIss, manRun, sigstoreRoot *string
+	unsigned                                                       *bool
+}
+
+func addTrustFlags(fs *flag.FlagSet) *trustFlags {
+	return &trustFlags{
+		store:        fs.String("store", defaultStore, "the attestation log's evidence store: an https:// URL or a directory"),
+		releases:     fs.String("releases", "", "where release manifests are read from (default: the evidence store)"),
+		manRepo:      fs.String("manifest-repo", manifestRepo, "the public vgain-private-compute repository (https://github.com/vgallant-ai/vgain-private-compute): its release workflow on main, on a GitHub-hosted runner, signs release manifests"),
+		manIDF:       fs.String("manifest-identity", "", "instead of -manifest-repo: the Sigstore certificate identity that signs release manifests"),
+		manIss:       fs.String("manifest-issuer", manifest.GitHubIssuer, "with -manifest-identity: its OIDC issuer"),
+		manRun:       fs.String("manifest-runner", manifest.GitHubHosted, "with -manifest-identity: the runner environment its certificate must name (empty: any)"),
+		unsigned:     fs.Bool("allow-unsigned-manifests", false, "read release manifests without checking their signature (exit 3 at best)"),
+		sigstoreRoot: fs.String("sigstore-root", "", "Sigstore trusted_root.json (default: from Sigstore's TUF repository)"),
+	}
+}
+
+// apply fills the store, NRAS, Sigstore and manifest options. A non-zero
+// return is the exit code of a usage error.
+func (t *trustFlags) apply(o *check.Options) int {
+	o.Store = chain.Open(*t.store)
+	rr := o.Store
+	if *t.releases != "" {
+		rr = chain.Open(*t.releases)
+	}
+	pins, err := nras.Pinned()
+	if err != nil {
+		return usageErr("NVIDIA pins: %v", err)
+	}
+	o.NRAS = &nras.Client{HC: &http.Client{Timeout: 90 * time.Second}, Pins: pins}
+
+	tr, err := sigstoreRoot(*t.sigstoreRoot)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "vgain-attest: Sigstore trusted root: %v\n", err)
+	} else {
+		o.Sigstore = tr
+	}
+	signer := manifest.Signer{Identity: *t.manIDF, Issuer: *t.manIss, RunnerEnvironment: *t.manRun}
+	if *t.manIDF == "" && *t.manRepo != "" {
+		signer = manifest.GitHubSigner(*t.manRepo)
+	}
+	switch {
+	case *t.unsigned:
+		o.Manifests = check.Unsigned{R: rr}
+		o.Waiver = "-allow-unsigned-manifests"
+	case signer.Identity == "":
+		return usageErr("no release repository is built in: pass -manifest-repo (or -allow-unsigned-manifests to waive the manifest signature)")
+	case tr != nil:
+		v, err := manifest.NewVerifier(tr, signer)
+		if err != nil {
+			return usageErr("%v", err)
+		}
+		o.Manifests = check.Signed{R: rr, V: v}
+	}
+	return 0
 }
 
 func usageErr(f string, args ...any) int {

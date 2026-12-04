@@ -1,7 +1,8 @@
 # vgain-attest
 
 `vgain-attest` checks that a VGAIN Private Compute endpoint is the attested
-service it claims to be, before you send it anything. It talks to the endpoint
+service it claims to be, before you send it anything, and checks the signed
+receipt that comes with each answer. It talks to the endpoint
 over an ordinary HTTPS connection, asks it for fresh evidence about that very
 connection, and checks the evidence against Intel, NVIDIA and public
 transparency logs. Nothing in the check depends on trusting VGAIN.
@@ -65,6 +66,70 @@ and checks the answer against the connection it came over:
 Exit codes: `0` every check passed; `1` a check failed; `2` usage error, or
 no answer could be had; `3` passed, but a check was waived (see below).
 
+## Answer Receipts
+
+Every successful answer from the service carries an AIR v1 receipt (the
+Attested Inference Receipt of the Internet-Draft
+draft-tsyrulnikov-rats-attested-inference-receipt): a COSE_Sign1, signed
+in the enclave, naming the model, the release, the enclave's measurements
+and the SHA-256 of the exact request and answer bytes. `vgain-attest receipt
+verify` checks one:
+
+```
+$ vgain-attest receipt verify -request request.json -response answer.json -save-doc receipt-doc.json receipt.txt
+receipt:  3f0c2a9e-… (issued 2026-12-05T02:14:09Z, sequence 1842)
+model:    qwen3.8-27b, RadixArk/Qwen3.8-27B-NVFP4-BF16-LMHead@009632fe…
+enclave:  api.private.vgallant.ai, release vpc-2026.12.05-1, production mode
+
+PASS      receipt      AIR v1 receipt 3f0c2a9e-…: COSE_Sign1 Ed25519 signature valid (strict), claims well formed, …
+PASS      request      SHA-256 of the request body you sent is the receipt's request_hash …
+PASS      response     SHA-256 of the answer you received is the receipt's response_hash …
+PASS      receipt-key  the enclave's quote (SHA-256 … = attestation_doc_hash) was made with nonce SHA-256("air-key-v1" 0x00 receipt key) …
+PASS      measurements the receipt's MRTD and RTMR0-3 are the quote's, byte for byte
+PASS      tls-key      …
+PASS      binding      …
+PASS      tdx-quote    …
+PASS      release      …
+PASS      gpu          …
+PASS      transparency …
+PASS      model        model_hash is release vpc-2026.12.05-1's main model disk (dm-verity root …), which the enclave mounts read-only and verified
+
+PASS: this answer came from the named model in the attested enclave, and the receipt was signed there.
+```
+
+The receipt names its enclave by `attestation_doc_hash`, the SHA-256 of the
+TDX quote that binds the receipt key (attest-v1 nonce
+`SHA-256("air-key-v1" ‖ 0x00 ‖ Ed25519 key)`). The tool fetches that
+enclave's document from `GET /v1/air/attestation?doc=<hash>` (or reads
+`-doc`), finds the certificate the attested broker issued for the enclave's
+TLS key in the evidence store, and runs the six checks above on that quote.
+So a receipt can be checked long after the answer, with no connection to
+the enclave that signed it.
+
+```
+-request <file>     the request body you sent: checks request_hash
+-response <file>    the answer body you received: checks response_hash
+-sse <file>         a saved stream: the receipt is its ": air-receipt" line, the answer every byte before it
+-doc <file>         the enclave's receipt document, saved before (default: fetch it from -endpoint)
+-endpoint <url>     where to fetch the document (default https://api.private.vgallant.ai)
+-save-doc <file>    save the document; keep it with your receipts
+-nonce <hex>        require the AIR-Nonce you sent
+-max-age <d>        refuse receipts older than this
+-allow-evaluation   accept a test enclave's receipt (exit 3 at best)
+-release <name>     fail unless the enclave ran this release
+```
+
+plus the trust flags of `check` (`-store`, `-manifest-repo`, `-sigstore-root`,
+…). Without `-request` and `-response` those two show `NOT GIVEN`, and the
+rest still runs. How to get receipts, what to keep, and what a receipt does
+not prove:
+[RECEIPTS.md](https://github.com/vgallant-ai/vgain-private-compute/blob/main/docs/RECEIPTS.md).
+
+AIR is an individual Internet-Draft, not an IETF standard, and its Ed25519
+signature is not post-quantum. The Intel check uses Intel's collateral as
+published on the day you check, so check each receipt when you get it and
+keep the `-json` result.
+
 ## Trust anchors
 
 * Intel: the Intel SGX root CA certificate, in `internal/tdx/intel_sgx_root_ca.pem`
@@ -121,10 +186,15 @@ Compute service, so the endpoint's broker and this tool make the same checks:
   store and Rekor checks.
 * `internal/manifest`: the types and checks of the manifest generator the
   release CI job runs.
+* `internal/air`: the service's `internal/air`, which signs the receipts.
+  Its tests run the AIR v1 conformance vectors of
+  [cyntrisec/air-v1](https://github.com/cyntrisec/air-v1) (CC BY 4.0, see
+  `internal/air/testdata/air-v1/NOTICE.md`).
 
 Libraries: `github.com/google/go-tdx-guest` (Apache-2.0),
 `github.com/sigstore/sigstore-go` (Apache-2.0), `github.com/go-jose/go-jose`
-(Apache-2.0), `github.com/secure-systems-lab/go-securesystemslib` (MIT).
+(Apache-2.0), `github.com/secure-systems-lab/go-securesystemslib` (MIT),
+`github.com/fxamacker/cbor` (MIT), `filippo.io/edwards25519` (BSD-3-Clause).
 
 ## Security
 
