@@ -60,21 +60,22 @@ type Item struct {
 
 // Result is a whole run.
 type Result struct {
-	Target      string               `json:"target,omitempty"`
-	Nonce       string               `json:"nonce"`
-	Verdict     Status               `json:"verdict"`
-	Checks      []Item               `json:"checks"`
-	Release     string               `json:"release,omitempty"`
-	Slot        string               `json:"slot,omitempty"`
-	Model       string               `json:"model,omitempty"`
-	Measured    *tdx.Measured        `json:"measurements,omitempty"`
-	ModelDisks  []manifest.ModelDisk `json:"model_disks,omitempty"`
-	Certificate *Cert                `json:"certificate,omitempty"`
-	Broker      string               `json:"broker,omitempty"`
-	BrokerRel   string               `json:"broker_release,omitempty"`
-	TrusteeRel  string               `json:"trustee_release,omitempty"`
-	RekorIndex  int64                `json:"rekor_log_index,omitempty"`
-	At          time.Time            `json:"checked_at"`
+	Target      string                 `json:"target,omitempty"`
+	Nonce       string                 `json:"nonce"`
+	Verdict     Status                 `json:"verdict"`
+	Checks      []Item                 `json:"checks"`
+	Release     string                 `json:"release,omitempty"`
+	Slot        string                 `json:"slot,omitempty"`
+	Model       string                 `json:"model,omitempty"`
+	Measured    *tdx.Measured          `json:"measurements,omitempty"`
+	ModelDisks  []manifest.ModelDisk   `json:"model_disks,omitempty"`
+	Software    *manifest.SoftwareDisk `json:"software_disk,omitempty"`
+	Certificate *Cert                  `json:"certificate,omitempty"`
+	Broker      string                 `json:"broker,omitempty"`
+	BrokerRel   string                 `json:"broker_release,omitempty"`
+	TrusteeRel  string                 `json:"trustee_release,omitempty"`
+	RekorIndex  int64                  `json:"rekor_log_index,omitempty"`
+	At          time.Time              `json:"checked_at"`
 }
 
 // Cert describes the connection's certificate.
@@ -318,6 +319,11 @@ func (r *Result) release(o Options, a *binding.Answer, q *tdx.Verified) *manifes
 	for _, d := range p.ModelDisks {
 		models = append(models, d.Role+" "+trunc(d.Fingerprint, 16)+"…")
 	}
+	r.Software = p.Software
+	software := ""
+	if p.Software != nil {
+		software = "; software disk: verity root " + trunc(p.Software.VerityRoot, 16) + "…"
+	}
 	st, how := Pass, "signed by the release CI job"
 	if o.Waiver != "" {
 		st, how = Waived, "manifest signature NOT checked: "+o.Waiver
@@ -329,7 +335,7 @@ func (r *Result) release(o Options, a *binding.Answer, q *tdx.Verified) *manifes
 	if o.ModelFingerprint != "" || o.DraftFingerprint != "" {
 		pin += ", model fingerprint(s) as given"
 	}
-	r.add("release", st, "measurements are release %s's%s (source %s; model disks: %s); %s", name, pin, short(p.Source.Commit), strings.Join(models, ", "), how)
+	r.add("release", st, "measurements are release %s's%s (source %s; model disks: %s%s); %s", name, pin, short(p.Source.Commit), strings.Join(models, ", "), software, how)
 	return p
 }
 

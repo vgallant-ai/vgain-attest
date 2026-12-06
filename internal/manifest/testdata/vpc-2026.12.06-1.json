@@ -1,0 +1,101 @@
+{
+ "_type": "https://in-toto.io/Statement/v1",
+ "subject": [
+  {
+   "name": "ghcr.io/vgallant-ai/vpc-replica",
+   "digest": {
+    "sha256": "e4fca92e131afc9b2b411e6d6e5aa4e936e90dc783f69198527f47ae46935ff4"
+   }
+  },
+  {
+   "name": "initdata:vpc-2026.12.06-1",
+   "digest": {
+    "sha384": "2bdcd9ec7b744889c56ab05a630ba0536f83ad2203897ef3e1bc7a437c8b226e44c4366a691abec32f6b3fcdf84ece09"
+   }
+  }
+ ],
+ "predicateType": "https://vgallant.ai/vgain-private-compute/release-manifest/v1",
+ "predicate": {
+  "release": "vpc-2026.12.06-1",
+  "kind": "replica",
+  "source": {
+   "repository": "https://github.com/vgallant-ai/vgain-private-compute",
+   "commit": "486271d9982189222232e70efa70ad345bd5c88b",
+   "image_source_commit": "49d2b6a667afe14b902cb5286c29adf8779d2771"
+  },
+  "td": {
+   "mr_td": "382d7bb61e152a5cc6eb22922a4dc9d33025211e24ec199fe38d6233c39cd86bf633e3c4f6e62393cf7ce6da91069ca0",
+   "mr_config_id": "2bdcd9ec7b744889c56ab05a630ba0536f83ad2203897ef3e1bc7a437c8b226e44c4366a691abec32f6b3fcdf84ece09",
+   "rtmr_0": "c527ca68d255ce9c3182c3bffbac356f26d2fdabf7d907805c35001bc5f6d936f6112f7f718f73249ff33f074a289d1f",
+   "rtmr_1": "97fa8ac275f656b876de7c68709608bfe6ace60b58a3b8fb6e990c15bd8711ce8807ed86956f39b62afb9a9daee80227",
+   "rtmr_2": "48c95d5f54edaf33da2c8b9d172c16f245429567f7fc55a40d424c2e0068af957a4125821ffa6c348e102f49d32b515f",
+   "td_attributes": "0000001000000000",
+   "source": "from its dry run (6 Dec 2026), before deployment: MRCONFIGID is the SHA-384 of the committed initdata; MRTD and RTMR0-2 were read from a quote of the same release in the debug twin (6 Dec 2026), which runs the same TD size (184 GiB, 64 vCPUs); RTMR0 differs from earlier releases because the TD size and vCPU count changed"
+  },
+  "initdata": {
+   "path": "deploy/out/vpc-2026.12.06-1-slots-prod/initdata.measured.toml",
+   "algorithm": "sha384",
+   "sha384": "2bdcd9ec7b744889c56ab05a630ba0536f83ad2203897ef3e1bc7a437c8b226e44c4366a691abec32f6b3fcdf84ece09",
+   "sha256": "afff93ffe162f51a619f2715600d1410189ec76c6dad1b0f852058450e291649"
+  },
+  "runtime": {
+   "runtime_class": "kata-qemu-nvidia-gpu-tdx",
+   "kata_annotations": {
+    "io.katacontainers.config.hypervisor.default_memory": "2048",
+    "io.katacontainers.config.hypervisor.default_vcpus": "32",
+    "io.katacontainers.config.hypervisor.kernel_params": "agent.guest_components_rest_api=attestation"
+   },
+   "memory_limit": "182Gi",
+   "gpus": "1"
+  },
+  "containers": [
+   {
+    "image": "registry.k8s.io/pause:3.10.1",
+    "args": [
+     "/pause"
+    ]
+   },
+   {
+    "image": "ghcr.io/vgallant-ai/vpc-replica@sha256:e4fca92e131afc9b2b411e6d6e5aa4e936e90dc783f69198527f47ae46935ff4",
+    "args": [
+     "/opt/vpc/entrypoint.sh"
+    ],
+    "measured_env": {
+     "VPC_DOMAIN": "api.private.vgallant.ai",
+     "VPC_KEYLIST_PUB": "RbruA5wF3RnQ42cHRgtyi0ZE6iW1PfBnDjgINXRSQaE=",
+     "VPC_MAIN_HASHOFFSET": "113675751424",
+     "VPC_MAIN_ROOTHASH": "e3cb134cd6a30c371151cbd338602b55286be8144345d49dd15f859772de363c",
+     "VPC_MAX_RUNNING": "20",
+     "VPC_MODEL_VERSION": "Qwen/Qwen4-35B-A3B@849378c8db0d4537b7c6731738147378729d8920",
+     "VPC_RELEASE": "vpc-2026.12.06-1",
+     "VPC_SECURITY_MODE": "production",
+     "VPC_SLOTS": "r00,r01",
+     "VPC_SW_HASHOFFSET": "23710687232",
+     "VPC_SW_ROOTHASH": "0cd5ebd65cf3d4989b55f4f397f30096ee115e4be93f9cf010e9b58cacc3c9cf",
+     "VPC_VALKEY": "valkey.vpc.svc.cluster.local:6379",
+     "VPC_VALKEY_PASSWORD_FILE": "/run/vpc/valkey/password"
+    }
+   }
+  ],
+  "model_disks": [
+   {
+    "role": "main",
+    "hf_repo": "Qwen/Qwen4-35B-A3B",
+    "hf_commit": "849378c8db0d4537b7c6731738147378729d8920",
+    "modelwrap_version": "v0.3.0",
+    "modelwrap_sha256": "ecdaa47f6571621268ae3e9b66040259290084bb65fb6a14ef3f3978afcfd66e",
+    "pack_schema": "1",
+    "fingerprint": "e3cb134cd6a30c371151cbd338602b55286be8144345d49dd15f859772de363c_113675751424_6635deff-c3a8-5dee-8522-84cbae8c767e",
+    "verity_root_sha256": "e3cb134cd6a30c371151cbd338602b55286be8144345d49dd15f859772de363c",
+    "verity_hash_offset": 113675751424,
+    "size_bytes": 114570850304
+   }
+  ],
+  "software_disk": {
+   "base_image": "docker.io/vllm/vllm-openai@sha256:5db74326d369be645e368454e81e0fd46e5bc0b383996254838bd776ebcd88ae",
+   "build": "image/build-software.sh at image_source_commit",
+   "verity_root_sha256": "0cd5ebd65cf3d4989b55f4f397f30096ee115e4be93f9cf010e9b58cacc3c9cf",
+   "verity_hash_offset": 23710687232
+  }
+ }
+}

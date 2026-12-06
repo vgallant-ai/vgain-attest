@@ -94,15 +94,16 @@ func (t TD) check() error {
 
 // Predicate is the manifest.
 type Predicate struct {
-	Release    string      `json:"release"`
-	Kind       string      `json:"kind"` // "replica", "broker" or "trustee"
-	Source     Source      `json:"source"`
-	TD         TD          `json:"td"`
-	Initdata   Initdata    `json:"initdata"`
-	Runtime    Runtime     `json:"runtime"`
-	Containers []Container `json:"containers"`
-	ModelDisks []ModelDisk `json:"model_disks,omitempty"`
-	Appraisal  *Appraisal  `json:"appraisal,omitempty"`
+	Release    string        `json:"release"`
+	Kind       string        `json:"kind"` // "replica", "broker" or "trustee"
+	Source     Source        `json:"source"`
+	TD         TD            `json:"td"`
+	Initdata   Initdata      `json:"initdata"`
+	Runtime    Runtime       `json:"runtime"`
+	Containers []Container   `json:"containers"`
+	ModelDisks []ModelDisk   `json:"model_disks,omitempty"`
+	Software   *SoftwareDisk `json:"software_disk,omitempty"`
+	Appraisal  *Appraisal    `json:"appraisal,omitempty"`
 }
 
 type Source struct {
@@ -146,6 +147,18 @@ type ModelDisk struct {
 	VerityRoot      string `json:"verity_root_sha256"`
 	HashOffset      int64  `json:"verity_hash_offset"`
 	SizeBytes       int64  `json:"size_bytes"`
+}
+
+// SoftwareDisk is a replica's dm-verity software disk, mounted read-only at
+// /usr/local in the enclave: the vLLM image's /usr/local with the reviewed
+// patches, built by image/build-software.sh at image_source_commit from
+// BaseImage. Its root hash is in the measured policy, so in MRCONFIGID; a
+// rebuild must give VerityRoot.
+type SoftwareDisk struct {
+	BaseImage  string `json:"base_image"`
+	Build      string `json:"build"`
+	VerityRoot string `json:"verity_root_sha256"`
+	HashOffset int64  `json:"verity_hash_offset"`
 }
 
 // Appraisal is what a broker release checks before it certifies a replica.
@@ -226,6 +239,9 @@ func Parse(manifest []byte) (*Predicate, error) {
 		if p.Appraisal != nil {
 			return nil, fmt.Errorf("manifest %s: a replica has no appraisal", p.Release)
 		}
+		if s := p.Software; s != nil && (!isHex(s.VerityRoot, 64) || s.HashOffset <= 0 || !strings.Contains(s.BaseImage, "@sha256:")) {
+			return nil, fmt.Errorf("manifest %s: software disk %+v", p.Release, *s)
+		}
 	case "broker":
 		// accepted_trustee is empty in a broker release from before Trustee
 		// had its own enclave; its records then name no Trustee enclave.
@@ -233,7 +249,7 @@ func Parse(manifest []byte) (*Predicate, error) {
 			return nil, fmt.Errorf("manifest %s: a broker must name the releases it accepts and its checkers", p.Release)
 		}
 	case "trustee":
-		if p.Appraisal != nil || len(p.ModelDisks) != 0 || len(p.Containers) != 3 { // pause, the Attestation Service, the front
+		if p.Appraisal != nil || len(p.ModelDisks) != 0 || p.Software != nil || len(p.Containers) != 3 { // pause, the Attestation Service, the front
 			return nil, fmt.Errorf("manifest %s: a Trustee release runs the Attestation Service and its front and nothing else", p.Release)
 		}
 	default:
